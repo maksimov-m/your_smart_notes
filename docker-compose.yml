@@ -1,0 +1,103 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: telegram_bot_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    command: postgres -c shared_buffers=64MB -c max_connections=20
+
+  redis:
+    image: redis:7-alpine
+    container_name: telegram_bot_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 1s
+      retries: 5
+    mem_limit: 128m
+    command: redis-server --save 60 1 --loglevel warning --appendonly yes
+
+  bot:
+    build: .
+    container_name: telegram_bot_app
+    environment:
+      TELEGRAM_API_TOKEN: ${TELEGRAM_API_TOKEN}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENROUTER_MODEL_NAME: ${OPENROUTER_MODEL_NAME}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # Для обработки STT/TTS файлов
+    volumes:
+      - ./temp_audio:/app/temp_audio
+
+  celery_worker:
+    build: .
+    container_name: telegram_bot_worker
+    command: cd /app/app/bot_celery && celery -A tasks worker --loglevel=info --concurrency=3
+    environment:
+      TELEGRAM_API_TOKEN: ${TELEGRAM_API_TOKEN}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENROUTER_MODEL_NAME: ${OPENROUTER_MODEL_NAME}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # Для работы с аудиофайлами
+    volumes:
+      - ./temp_audio:/app/temp_audio
+    # Важно! Отдельный entrypoint для корректного завершения задач
+    entrypoint: >
+      sh -c "
+        sleep 5 &&
+        cd /app/app/bot_celery &&
+        celery -A tasks worker --loglevel=info --concurrency=3
+      "
+
+  adminer:
+    image: adminer:latest
+    container_name: ysn-adminer
+    restart: unless-stopped
+
+    ports:
+      - "8888:8080"  # Adminer на порту 8888
+
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres:5432
+
+    volumes:
+      - ./adminer-plugins:/var/www/html/plugins-enabled:ro
+
+    depends_on:
+      - postgres
+
+
+volumes:
+  postgres_data:
+  redis_data:

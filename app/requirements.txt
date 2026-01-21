@@ -1,0 +1,15 @@
+python-telegram-bot
+python-dotenv
+SQLAlchemy
+psycopg2-binary
+faster-whisper
+langchain-openai
+transformers
+scipy
+soundfile
+celery
+redis
+celery[redis]
+apscheduler
+pytest
+pytest-cov
