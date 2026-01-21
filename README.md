@@ -1,4 +1,4 @@
-# YourSmartNotes 🤖
+# Your Smart Notes 🤖
 
 Telegram-бот для умного управления заметками с поддержкой AI-функций. 
 
